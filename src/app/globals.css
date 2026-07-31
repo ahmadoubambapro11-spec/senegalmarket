@@ -1,0 +1,28 @@
+@import 'tailwindcss';
+
+/*
+ * Identité visuelle reprise de la première version du site.
+ * Tailwind v4 : la configuration vit dans le CSS, plus dans un fichier JS.
+ */
+@theme {
+  --color-bg: #f7f4ef;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f0ece5;
+  --color-ink: #111110;
+  --color-accent: #e8441a;
+  --color-accent-alt: #2563eb;
+  --color-muted: #7a7670;
+  --color-border: #e2ddd6;
+
+  --font-display: var(--font-syne), ui-sans-serif, sans-serif;
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-card: 14px;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
