@@ -4,6 +4,28 @@
 
 ---
 
+## État de ce document
+
+Ce texte est l'**analyse initiale**, conservée telle qu'elle a été écrite : il
+documente pourquoi la refonte a été décidée. Il n'est pas mis à jour au fil du
+chantier.
+
+➡️ **Pour l'avancement réel, voir [`ROADMAP.md`](ROADMAP.md).**
+
+### Ce qui a changé depuis la rédaction
+
+| Point | Ce que disait ce document | Décision retenue |
+|---|---|---|
+| Structure | Monorepo (`apps/` + `packages/`) | **Application Next.js unique** avec frontières internes (`src/lib/core/*`). Turborepo n'apporte rien tant qu'il n'y a pas de second client ; la bascule restera peu coûteuse le jour où l'app Expo arrivera. |
+| Phase 0 — colmatage | 2–3 jours pour fermer les failles en production | **Abandonnée.** La base ne contient que des comptes de test : ni fuite de données réelles à contenir, ni migration à écrire. |
+| Import des données | Script Firestore → PostgreSQL | **Sans objet**, pour la même raison. On part d'une base vierge. |
+| Phase 1 | Prévue | **Livrée.** |
+
+Le reste de l'analyse — failles, diagnostic, choix de stack, modèle de
+données — tient toujours.
+
+---
+
 ## 1. Diagnostic de l'existant
 
 ### 1.1 Ce que contient réellement le dépôt
@@ -228,27 +250,36 @@ Ne pas démarrer par là. Une PWA correctement faite (installable, catalogue en 
 
 ## 6. Architecture cible
 
+> **Révisé.** Ce document proposait un monorepo. L'implémentation retenue est
+> une application unique, pour la raison exposée en tête de document. Les
+> frontières restent les mêmes, elles vivent dans `src/lib/` au lieu de
+> `packages/`.
+
 ```
 senegalmarket/
-├─ apps/
-│  └─ web/
-│     ├─ app/
-│     │  ├─ (public)/          # catalogue, fiches produit — ISR, indexable
-│     │  ├─ (buyer)/           # panier, commandes, avis
-│     │  ├─ (seller)/          # tableau de bord vendeur
-│     │  ├─ (admin)/           # back-office
-│     │  └─ api/webhooks/      # callbacks paiement (signature vérifiée)
-│     ├─ components/ui/
-│     └─ lib/
-├─ packages/
-│  ├─ db/                      # schéma Drizzle + migrations
-│  ├─ core/                    # logique métier pure, testable sans base
-│  │  ├─ pricing/              # ← calcul des totaux, source unique de vérité
-│  │  ├─ orders/
-│  │  ├─ payments/
-│  │  └─ payouts/
-│  └─ shared/                  # schémas Zod, types partagés
+├─ src/
+│  ├─ app/
+│  │  ├─ (public)/             # catalogue, fiches produit — ISR, indexable
+│  │  ├─ (buyer)/              # panier, commandes, avis
+│  │  ├─ (seller)/             # tableau de bord vendeur
+│  │  ├─ (admin)/              # back-office
+│  │  └─ api/
+│  │     ├─ auth/[...all]/     # Better Auth
+│  │     └─ webhooks/          # callbacks paiement (signature vérifiée)
+│  ├─ components/ui/
+│  └─ lib/
+│     ├─ auth.ts               # rôles serveur, `role` en input:false
+│     ├─ auth-guards.ts        # requireUser / requireSeller / requireAdmin
+│     ├─ core/                 # logique métier pure, testable sans base
+│     │  ├─ money.ts           # garde-fous sur les entiers FCFA
+│     │  ├─ pricing/           # ← calcul des totaux, source unique de vérité
+│     │  ├─ orders/
+│     │  ├─ payments/
+│     │  └─ payouts/
+│     └─ db/                   # schéma Drizzle + connexion
+├─ drizzle/                    # migrations SQL versionnées
 ├─ e2e/                        # Playwright — tunnel de commande
+├─ legacy/                     # première version, conservée pour référence
 └─ .github/workflows/
 ```
 
@@ -280,52 +311,27 @@ Trois points volontairement appuyés :
 
 ## 7. Plan de migration
 
-### Phase 0 — Colmater l'existant (2–3 jours) — *à faire maintenant*
+Le découpage initial en 7 phases pour un total de **9 à 14 semaines** reste
+valable. Il a été repris, détaillé et mis à jour dans un document vivant :
 
-Le site est en ligne. Tant que la refonte n'est pas livrée, les failles C1 à C5 sont exploitables en production.
+➡️ **[`ROADMAP.md`](ROADMAP.md)** — état d'avancement, livrables par phase,
+critères d'acceptation et dépendances externes.
 
-- [ ] Versionner `firestore.rules` et `storage.rules` dans le dépôt
-- [ ] `orders` : lecture et écriture restreintes à `buyerId` ou `sellerId`
-- [ ] `products` : écriture restreinte à `sellerId == request.auth.uid`
-- [ ] `users` : interdire au client d'écrire les champs `role`, `verified`, `suspended`
-- [ ] Passer `role` en custom claim, attribué par une Cloud Function
-- [ ] Échapper les données utilisateur dans les 39 appels `innerHTML`
-- [ ] Supprimer `public/index.html` du dépôt, générer la copie au déploiement
-
-*Si le trafic est encore négligeable, envisager de mettre le site en accès restreint le temps de la Phase 0. La fuite de données personnelles (C2) est le risque le plus difficile à rattraper après coup.*
-
-### Phase 1 — Socle (1–2 semaines)
-
-Monorepo, Next.js + TypeScript, PostgreSQL, schéma Drizzle, authentification avec rôles serveur, CI (lint + typecheck + tests), Sentry. Script d'import des données Firestore existantes.
-
-### Phase 2 — Catalogue public (1–2 semaines)
-
-Pages produit en ISR avec métadonnées Open Graph et données structurées `schema.org/Product`. Recherche PostgreSQL plein texte. Pipeline images avec compression. Sitemap. **Livrable mesurable : les fiches produit deviennent indexables.**
-
-### Phase 3 — Tunnel d'achat (2–3 semaines)
-
-Panier, calcul des prix côté serveur, création de commande transactionnelle avec décrémentation du stock, intégration PayDunya ou CinetPay, webhooks signés, notifications SMS et email. **Tests Playwright de bout en bout obligatoires sur cette phase.**
-
-### Phase 4 — Espaces vendeur et admin (2–3 semaines)
-
-Tableau de bord vendeur avec agrégats SQL, CRUD produits, gestion des commandes, back-office admin, vérification des vendeurs, journal d'audit, modération.
-
-### Phase 5 — Reversements et conformité (1–2 semaines)
-
-Soldes vendeurs, commission de plateforme, processus de payout, remboursements, CGV et politique de confidentialité rédigées, conformité CDP.
-
-### Phase 6 — Finitions (1 semaine)
-
-PWA réelle, bilingue français/wolof, budget de performance sur mobile bas de gamme, domaine `senegalmarket.sn`.
-
-**Total estimé : 9 à 14 semaines** pour une personne à temps plein. Les phases 3 et 5 concentrent le risque : c'est là que circule l'argent.
+Deux points de ce plan ont bougé : la phase 0 a été abandonnée et la phase 1
+est livrée. Le raisonnement de séquencement, lui, ne change pas — le catalogue
+public passe avant le tunnel d'achat, parce que le référencement est la seule
+échéance du projet qu'on ne rattrape pas en travaillant plus vite.
 
 ---
 
-## 8. Décisions à valider avant de démarrer
+## 8. Décisions
 
-1. **Migration Next.js/PostgreSQL, ou restructuration sur Firebase ?** Ma recommandation est la migration, principalement pour le référencement et l'intégrité transactionnelle (§5.2). La restructuration Firebase reste défendable si le budget temps est contraint.
-2. **Le site actuel a-t-il des utilisateurs réels et des commandes réelles ?** Cela détermine si la Phase 0 est urgente et si un import de données est nécessaire.
-3. **Prestataire de paiement** — PayDunya ou CinetPay ? Le choix dépend des taux négociés et du délai d'obtention du compte marchand. **À initier dès maintenant : la validation d'un compte marchand prend souvent plusieurs semaines et constitue le chemin critique du projet.**
-4. **Modèle économique** — commission par transaction, abonnement vendeur, ou mixte ? Cela conditionne le schéma des payouts.
-5. **Wolof en version 1 ou plus tard ?** Le coût est faible si l'internationalisation est prévue dès la Phase 1, élevé si elle est ajoutée après.
+| Décision | État |
+|---|---|
+| **Migration Next.js/PostgreSQL, ou restructuration Firebase ?** | ✅ **Migration**, pour le référencement et l'intégrité transactionnelle (§5.2). |
+| **Le site actuel a-t-il des utilisateurs réels ?** | ✅ **Non** — comptes de test uniquement. D'où l'abandon de la phase 0 et l'absence d'import. |
+| **Structure du dépôt** | ✅ **Application unique**, pas de monorepo (§6). |
+| **Prestataire de paiement** — PayDunya ou CinetPay | ⏳ Ouvert. Dépend des taux négociés et du délai d'ouverture du compte marchand. **À initier dès maintenant : c'est le chemin critique du projet.** |
+| **Hébergement** — Vercel ou Railway | ⏳ Ouvert. À trancher en début de phase 2. |
+| **Modèle économique** — commission, abonnement, mixte | ⏳ Ouvert. Conditionne le schéma des payouts. Le code applique aujourd'hui 5 % paramétrable (`COMMISSION_RATE_BPS`). |
+| **Wolof en v1 ou plus tard** | ⏳ Ouvert. Peu coûteux si prévu dès la phase 2, cher après coup. |

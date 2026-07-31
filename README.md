@@ -2,9 +2,13 @@
 
 > La marketplace e-commerce du Sénégal — acheter et vendre en toute sécurité.
 
-**Refonte en cours.** L'application est réécrite depuis zéro. L'audit de la
-première version, la stack retenue et le plan de migration sont dans
-[`docs/PLAN-REFONTE.md`](docs/PLAN-REFONTE.md).
+**Refonte en cours.** L'application est réécrite depuis zéro.
+
+| Document | Contenu |
+|---|---|
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Avancement, livrables par phase, dépendances externes** |
+| [`docs/PLAN-REFONTE.md`](docs/PLAN-REFONTE.md) | Audit de la v1, failles, choix d'architecture |
+| [`CHANGELOG.md`](CHANGELOG.md) | Journal des modifications |
 
 ---
 
@@ -95,12 +99,10 @@ Les montants sont des **entiers en FCFA**. Aucun flottant ne touche l'argent.
 
 ## État d'avancement
 
-- [x] **Phase 1 — Socle** : Next.js, PostgreSQL, schéma, auth, tests, CI
-- [ ] **Phase 2 — Catalogue public** : fiches produit en ISR, indexables, recherche plein texte, pipeline images
-- [ ] **Phase 3 — Tunnel d'achat** : panier, commande transactionnelle, paiement réel, notifications
-- [ ] **Phase 4 — Vendeur et admin** : tableaux de bord, modération, journal d'audit
-- [ ] **Phase 5 — Reversements** : soldes vendeurs, commission, remboursements, conformité
-- [ ] **Phase 6 — Finitions** : PWA, français/wolof, domaine `senegalmarket.sn`
+**Phase 1 — Socle : livrée.** Phase 2 — catalogue public indexable : suivante.
+
+Le détail des livrables, les critères d'acceptation et les dépendances
+externes sont dans [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
 
