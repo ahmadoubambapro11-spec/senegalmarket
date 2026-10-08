@@ -1,48 +1,56 @@
-import { formatXof } from '@/lib/core/money';
-import { computeOrderTotals } from '@/lib/core/pricing';
+import Link from 'next/link';
+import { ProductCard } from '@/components/catalog/product-card';
+import { getCategories } from '@/lib/catalog/categories';
+import { getPublishedProducts } from '@/lib/catalog/queries';
 
-// Démonstration du socle : le calcul s'exécute côté serveur, au rendu.
-// Cette page sera remplacée par le catalogue en phase 2.
-const demo = computeOrderTotals(
-  [
-    { unitPriceXof: 12_000, qty: 2 },
-    { unitPriceXof: 3_500, qty: 1 },
-  ],
-  2_000,
-);
+export const revalidate = 120;
 
-export default function Home() {
+export default async function Home() {
+  const [products, categories] = await Promise.all([
+    getPublishedProducts({ limit: 24 }),
+    getCategories(),
+  ]);
+
   return (
-    <main className="mx-auto max-w-2xl px-6 py-16">
-      <h1 className="font-display text-3xl font-extrabold text-accent">
-        Senegal<span className="text-ink"> Market</span>
-      </h1>
-      <p className="mt-2 text-muted">Socle technique en place. Le catalogue arrive en phase 2.</p>
+    <main className="mx-auto max-w-6xl px-6 py-12">
+      <header>
+        <h1 className="font-display text-3xl font-extrabold">
+          Achetez et vendez au <span className="text-accent">Sénégal</span>
+        </h1>
+        <p className="mt-2 text-muted">
+          En toute sécurité. Paiement mobile money, livraison dans tout le pays.
+        </p>
+      </header>
 
-      <section className="mt-10 rounded-[--radius-card] border border-border bg-surface p-6">
-        <h2 className="font-display text-lg font-bold">Calcul serveur — exemple</h2>
-        <dl className="mt-4 space-y-1 text-sm">
-          <div className="flex justify-between">
-            <dt className="text-muted">Sous-total</dt>
-            <dd>{formatXof(demo.subtotalXof)}</dd>
+      <nav className="mt-8 flex flex-wrap gap-2" aria-label="Catégories">
+        {categories.map((c) => (
+          <Link
+            key={c.slug}
+            href={`/categorie/${c.slug}`}
+            className="rounded-full border border-border bg-surface px-4 py-1.5 text-sm transition hover:border-accent hover:text-accent"
+          >
+            {c.label}
+          </Link>
+        ))}
+        <Link
+          href="/occasion"
+          className="rounded-full border border-ink bg-ink px-4 py-1.5 text-sm text-white transition hover:opacity-90"
+        >
+          Seconde main
+        </Link>
+      </nav>
+
+      <section className="mt-10">
+        <h2 className="font-display text-lg font-bold">Derniers produits</h2>
+        {products.length === 0 ? (
+          <p className="mt-4 text-muted">Aucun produit publié pour le moment.</p>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {products.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
           </div>
-          <div className="flex justify-between">
-            <dt className="text-muted">Livraison</dt>
-            <dd>{formatXof(demo.deliveryFeeXof)}</dd>
-          </div>
-          <div className="flex justify-between border-t border-border pt-1 font-semibold">
-            <dt>Total</dt>
-            <dd>{formatXof(demo.totalXof)}</dd>
-          </div>
-          <div className="flex justify-between pt-2 text-muted">
-            <dt>Commission plateforme</dt>
-            <dd>{formatXof(demo.commissionXof)}</dd>
-          </div>
-          <div className="flex justify-between text-muted">
-            <dt>Net vendeur</dt>
-            <dd>{formatXof(demo.sellerNetXof)}</dd>
-          </div>
-        </dl>
+        )}
       </section>
     </main>
   );

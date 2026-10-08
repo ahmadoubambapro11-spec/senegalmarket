@@ -15,4 +15,18 @@ npm-debug.log*
 
 coverage/
 .vercel
+
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
 drizzle/meta/_journal.json.bak
+.pgdata/
+
+# Script d'auto-démarrage local (Tâche planifiée Windows) + ses logs —
+# machine-spécifique, pas du code projet.
+.devtools/
+
+# Stockage local temporaire des images produit (phase 4) — à remplacer par
+# un service de stockage avant déploiement.
+public/uploads/

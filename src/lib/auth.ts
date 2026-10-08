@@ -57,6 +57,19 @@ export const auth = betterAuth({
     expiresIn: 60 * 60 * 24 * 30,
     updateAge: 60 * 60 * 24,
   },
+  // Domaine généré à chaque lancement du tunnel ngrok utilisé pour montrer
+  // le projet en local à des collaborateurs — sinon Better Auth rejette les
+  // requêtes avec « Invalid Origin » (vérifié plus tôt dans ce même projet
+  // sur un simple changement de port local). À retirer avant tout vrai
+  // déploiement : élargit la vérification CSRF à n'importe quel tunnel ngrok.
+  trustedOrigins: [
+    'https://*.ngrok-free.app',
+    'https://*.ngrok-free.dev',
+    'https://*.ngrok.app',
+    'https://*.ngrok.dev',
+    'https://*.ngrok.io',
+    'https://*.trycloudflare.com',
+  ],
 });
 
 export type Session = typeof auth.$Infer.Session;

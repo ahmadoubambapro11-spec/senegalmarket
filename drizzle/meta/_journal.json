@@ -8,6 +8,55 @@
       "when": 1785465058329,
       "tag": "0000_cultured_diamondback",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1785780841644,
+      "tag": "0001_long_blade",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1785875876993,
+      "tag": "0002_odd_puck",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1785885152066,
+      "tag": "0003_sloppy_garia",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1785890511840,
+      "tag": "0004_naive_mach_iv",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785893313666,
+      "tag": "0005_tired_giant_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1785899151629,
+      "tag": "0006_late_inertia",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790293581050,
+      "tag": "0007_lethal_harrier",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "product" ADD COLUMN "search_vector" "tsvector" GENERATED ALWAYS AS (to_tsvector('french', name || ' ' || coalesce(description, ''))) STORED;--> statement-breakpoint
+CREATE INDEX "product_search_idx" ON "product" USING gin ("search_vector");

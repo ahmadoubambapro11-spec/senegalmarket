@@ -1,0 +1,2 @@
+CREATE TYPE "public"."seller_type" AS ENUM('professionnel', 'particulier');--> statement-breakpoint
+ALTER TABLE "seller_profile" ADD COLUMN "seller_type" "seller_type" DEFAULT 'professionnel' NOT NULL;

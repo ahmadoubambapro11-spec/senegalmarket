@@ -1,0 +1,1 @@
+ALTER TABLE "product" ADD COLUMN "moderation_note" text;

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { Outfit, Syne } from 'next/font/google';
+import { SiteHeader } from '@/components/site-header';
+import { WhatsAppButton } from '@/components/whatsapp-button';
 import './globals.css';
 
 const syne = Syne({
@@ -17,6 +19,7 @@ const outfit = Outfit({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'),
   title: {
     default: 'Senegal Market — La marketplace du Sénégal',
     template: '%s · Senegal Market',
@@ -33,7 +36,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr">
-      <body className={`${syne.variable} ${outfit.variable}`}>{children}</body>
+      <body className={`${syne.variable} ${outfit.variable}`}>
+        <SiteHeader />
+        {children}
+        <WhatsAppButton />
+      </body>
     </html>
   );
 }

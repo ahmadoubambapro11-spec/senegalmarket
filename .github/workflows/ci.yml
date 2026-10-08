@@ -45,3 +45,59 @@ jobs:
             git diff --stat -- drizzle
             exit 1
           fi
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: verify
+    # Le parcours achat appelle la vraie API sandbox PayDunya (création de
+    # facture) — nécessite PAYDUNYA_MASTER_KEY / PAYDUNYA_PRIVATE_KEY /
+    # PAYDUNYA_TOKEN en secrets du repo (mêmes valeurs que .env.local).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: senegalmarket
+          POSTGRES_PASSWORD: senegalmarket
+          POSTGRES_DB: senegalmarket
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://senegalmarket:senegalmarket@localhost:5432/senegalmarket
+      BETTER_AUTH_SECRET: ci-e2e-placeholder-secret-value-32-chars
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      PAYMENT_PROVIDER: paydunya
+      PAYDUNYA_MASTER_KEY: ${{ secrets.PAYDUNYA_MASTER_KEY }}
+      PAYDUNYA_PRIVATE_KEY: ${{ secrets.PAYDUNYA_PRIVATE_KEY }}
+      PAYDUNYA_TOKEN: ${{ secrets.PAYDUNYA_TOKEN }}
+      # Pas besoin d'être la vraie valeur : aucun webhook réel n'atteint la CI.
+      PAYDUNYA_WEBHOOK_SECRET: ci-e2e-placeholder-webhook-secret
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Installer les navigateurs Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Migrer la base
+        run: npm run db:migrate
+
+      - name: Seeder les comptes et données de test
+        run: npm run db:seed
+
+      - name: Build
+        run: npm run build
+
+      - name: Tests e2e
+        run: npm run test:e2e

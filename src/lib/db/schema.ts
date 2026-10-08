@@ -1,5 +1,7 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
+  customType,
   index,
   integer,
   pgEnum,
@@ -10,6 +12,13 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+/** Colonne `tsvector` — pas de type dédié dans drizzle-orm/pg-core. */
+const tsvector = customType<{ data: string }>({
+  dataType() {
+    return 'tsvector';
+  },
+});
 
 /**
  * Toutes les sommes sont des ENTIERS en francs CFA (`_xof`).
@@ -45,6 +54,10 @@ export const paymentStatus = pgEnum('payment_status', [
 ]);
 
 export const payoutStatus = pgEnum('payout_status', ['a_verser', 'en_cours', 'verse', 'echoue']);
+
+// Boutique (activité commerciale régulière) ou particulier (vend
+// ponctuellement des articles personnels, façon Vinted) — voir `sellerProfile`.
+export const sellerType = pgEnum('seller_type', ['professionnel', 'particulier']);
 
 export const locale = pgEnum('locale', ['fr', 'wo']);
 
@@ -124,6 +137,11 @@ export const sellerProfile = pgTable('seller_profile', {
   description: text('description'),
   whatsapp: text('whatsapp'),
 
+  // Différencie une boutique d'un particulier qui revend ses affaires — les
+  // particuliers n'ont pas accès au badge « Vendeur Vérifié » (signal de
+  // confiance pensé pour une activité commerciale, pas un vendeur occasionnel).
+  sellerType: sellerType('seller_type').notNull().default('professionnel'),
+
   // Vérification : demandée par le vendeur, accordée par un admin uniquement.
   verificationRequestedAt: timestamp('verification_requested_at', { withTimezone: true }),
   verifiedAt: timestamp('verified_at', { withTimezone: true }),
@@ -136,6 +154,18 @@ export const sellerProfile = pgTable('seller_profile', {
 
 // ──────────────────────────── Catalogue ────────────────────────────
 
+/**
+ * Administrable depuis `/admin/categories` — la liste n'est plus codée en
+ * dur dans `catalog/categories.ts`. `position` pilote l'ordre d'affichage
+ * (réorganisation par l'admin, pas de tri alphabétique imposé).
+ */
+export const category = pgTable('category', {
+  slug: text('slug').primaryKey(),
+  label: text('label').notNull(),
+  position: integer('position').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const product = pgTable(
   'product',
   {
@@ -145,19 +175,38 @@ export const product = pgTable(
       .references(() => user.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     slug: text('slug').notNull().unique(),
-    description: text('description'),
-    category: text('category').notNull(),
+    description: text('description').notNull(),
+    // Facultatif — pas de valeur par défaut imposée à la plateforme, chaque
+    // vendeur peut avoir des conditions différentes (produit électronique vs
+    // périssable, par ex.). `null` affiche la mention générique côté acheteur.
+    returnPolicy: text('return_policy'),
+    // onDelete 'restrict' : impossible de supprimer une catégorie encore
+    // utilisée par un produit — l'admin doit d'abord reclasser les produits.
+    category: text('category')
+      .notNull()
+      .references(() => category.slug, { onDelete: 'restrict' }),
     priceXof: integer('price_xof').notNull(),
+    priceNegotiable: boolean('price_negotiable').notNull().default(false),
     stock: integer('stock').notNull().default(0),
     status: productStatus('status').notNull().default('brouillon'),
+    // Motif de rejet admin, visible par le vendeur — sinon un rejet sans
+    // explication ne dit pas au vendeur quoi corriger avant de resoumettre.
+    moderationNote: text('moderation_note'),
     views: integer('views').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+
+    // Colonne générée et stockée par Postgres — jamais écrite depuis Drizzle,
+    // recalculée automatiquement à chaque modification de name/description.
+    searchVector: tsvector('search_vector').generatedAlwaysAs(
+      sql`to_tsvector('french', name || ' ' || coalesce(description, ''))`,
+    ),
   },
   (t) => [
     index('product_seller_idx').on(t.sellerId),
     index('product_category_idx').on(t.category),
     index('product_status_idx').on(t.status),
+    index('product_search_idx').using('gin', t.searchVector),
   ],
 );
 
@@ -340,5 +389,112 @@ export const auditLog = pgTable(
   (t) => [
     index('audit_log_actor_idx').on(t.actorId),
     index('audit_log_target_idx').on(t.targetType, t.targetId),
+  ],
+);
+
+// ────────────────────────── Rate limiting ──────────────────────────
+
+/**
+ * Fenêtre fixe (1 minute) par clé (ex: `recherche:1.2.3.4`), compteur
+ * incrémenté par upsert atomique — voir `src/lib/rate-limit.ts`. Stocké en
+ * base plutôt qu'en mémoire : reste correct quel que soit le nombre
+ * d'instances du serveur (contrairement à un `Map` en mémoire).
+ */
+export const rateLimitHit = pgTable(
+  'rate_limit_hit',
+  {
+    key: text('key').notNull(),
+    windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+    count: integer('count').notNull().default(1),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
+);
+
+// ──────────────────────────── Remboursements ────────────────────────────
+
+export const refundRequestStatus = pgEnum('refund_request_status', [
+  'en_attente',
+  'approuve',
+  'rejete',
+  'rembourse',
+]);
+
+/**
+ * Demande de remboursement : le workflow (demande → approbation) est géré
+ * ici, mais le virement réel au client se fait aujourd'hui hors application
+ * (PayDunya n'expose pas d'API de remboursement vérifiée pour l'instant —
+ * voir docs/ROADMAP.md). `status = 'rembourse'` est marqué manuellement une
+ * fois le virement confirmé.
+ */
+export const refundRequest = pgTable(
+  'refund_request',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => order.id, { onDelete: 'cascade' }),
+    requestedBy: text('requested_by')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    reason: text('reason').notNull(),
+    status: refundRequestStatus('status').notNull().default('en_attente'),
+    handledBy: text('handled_by').references(() => user.id, { onDelete: 'set null' }),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('refund_request_order_idx').on(t.orderId),
+    index('refund_request_status_idx').on(t.status),
+  ],
+);
+
+// ──────────────────────────── Notifications ────────────────────────────
+
+export const smsNotificationType = pgEnum('sms_notification_type', [
+  'commande_confirmee',
+  'commande_expediee',
+  'commande_livree',
+]);
+
+export const smsNotificationStatus = pgEnum('sms_notification_status', [
+  'en_attente', // ligne réservée par la contrainte unique, appel Orange pas encore fait
+  'envoye', // accepté par Orange (ou simulé en mode dry-run)
+  'livre', // confirmé par le DLR — inutilisé tant que le webhook DLR n'est pas branché
+  'echoue',
+]);
+
+/**
+ * Un SMS par (commande, étape) au plus — garanti par la contrainte unique
+ * ci-dessous, pas par un `if` applicatif : la ligne est réservée par un
+ * `INSERT ... ON CONFLICT DO NOTHING` *avant* l'appel à Orange, donc deux
+ * déclenchements concurrents du même changement de statut (ex: webhook
+ * PayDunya rejoué) ne peuvent jamais produire un doublon. Voir
+ * `src/lib/sms/notify.ts`.
+ */
+export const smsNotification = pgTable(
+  'sms_notification',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => order.id, { onDelete: 'cascade' }),
+    type: smsNotificationType('type').notNull(),
+    // Instantanés au moment de l'envoi : un changement ultérieur du numéro
+    // du client ou du gabarit de message ne doit jamais réécrire l'historique.
+    phone: text('phone').notNull(),
+    message: text('message').notNull(),
+    status: smsNotificationStatus('status').notNull().default('en_attente'),
+    providerMessageId: text('provider_message_id'),
+    errorMessage: text('error_message'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex('sms_notification_order_type_idx').on(t.orderId, t.type),
+    index('sms_notification_provider_msg_idx').on(t.providerMessageId),
+    index('sms_notification_status_idx').on(t.status),
   ],
 );
